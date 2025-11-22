@@ -17,13 +17,17 @@
 }
 
 body {
-  color: rgb(var(--foreground-rgb));
-  background: linear-gradient(
-      to bottom,
-      transparent,
-      rgb(var(--background-end-rgb))
-    )
-    rgb(var(--background-start-rgb));
+  /* Force readable default colors for app content */
+  color: #111827; /* Tailwind gray-900 */
+  background-color: #f3f4f6; /* Tailwind gray-100 */
+}
+
+/* Ensure form controls never inherit "white on white" in dark mode */
+input,
+textarea,
+select {
+  color: #111827; /* readable text */
+  background-color: #ffffff; /* explicit white background */
 }
 
 @layer utilities {
