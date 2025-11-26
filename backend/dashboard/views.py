@@ -210,16 +210,20 @@ def abc_analysis(request):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def inventory_turnover(request):
-    """Calculate Inventory Turnover Ratio"""
+    """Calculate Inventory Turnover Ratio.
+
+    Optimized to avoid per-stock-item price aggregations by precomputing
+    average prices and stock quantities in a small number of queries.
+    """
     from products.models import StockItem
     from django.db.models import Sum, Avg
-    from datetime import datetime, timedelta
-    
+    from datetime import timedelta
+
     # Get date range (default: last 12 months)
     months = int(request.query_params.get('months', 12))
     end_date = timezone.now()
     start_date = end_date - timedelta(days=months * 30)
-    
+
     # Calculate COGS (Cost of Goods Sold) from deliveries
     cogs = DeliveryItem.objects.filter(
         delivery__status='done',
@@ -228,24 +232,34 @@ def inventory_turnover(request):
     ).aggregate(
         total_quantity=Sum('quantity')
     )['total_quantity'] or 0
-    
-    # Get average inventory value
-    # Calculate from stock items and average prices
-    stock_items = StockItem.objects.all()
+
+    # Precompute average unit price per product from receipts in a single query
+    price_by_product = ReceiptItem.objects.values('product').annotate(
+        avg_price=Avg('unit_price')
+    )
+    price_dict = {
+        item['product']: Decimal(item['avg_price'] or 0)
+        for item in price_by_product
+    }
+
+    # Precompute total stock quantity per product
+    stock_by_product = StockItem.objects.values('product').annotate(
+        total_quantity=Sum('quantity')
+    )
+
     total_inventory_value = Decimal('0.00')
-    
-    for stock_item in stock_items:
-        avg_price = ReceiptItem.objects.filter(
-            product=stock_item.product
-        ).aggregate(avg=Avg('unit_price'))['avg'] or Decimal('0.00')
-        total_inventory_value += Decimal(stock_item.quantity) * Decimal(avg_price)
-    
+    for item in stock_by_product:
+        product_id = item['product']
+        quantity = Decimal(item['total_quantity'] or 0)
+        avg_price = price_dict.get(product_id, Decimal('0.00'))
+        total_inventory_value += quantity * avg_price
+
     # Average inventory (simplified - using current inventory)
     avg_inventory = total_inventory_value
-    
+
     # Inventory Turnover Ratio = COGS / Average Inventory
     turnover_ratio = float(cogs / avg_inventory) if avg_inventory > 0 else 0
-    
+
     return Response({
         'turnover_ratio': turnover_ratio,
         'cogs': float(cogs),

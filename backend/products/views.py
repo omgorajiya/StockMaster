@@ -3,16 +3,17 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django_filters.rest_framework import DjangoFilterBackend
-from .models import Category, Warehouse, Product, StockItem, Supplier, ProductSupplier, SupplierPerformance
+from .models import Category, Warehouse, Product, StockItem, BinLocation, BinStockItem, Supplier, ProductSupplier, SupplierPerformance
 from .serializers import (
     CategorySerializer,
     WarehouseSerializer,
+    BinLocationSerializer,
     ProductSerializer,
     ProductListSerializer,
     StockItemSerializer,
     SupplierSerializer,
     ProductSupplierSerializer,
-    SupplierPerformanceSerializer
+    SupplierPerformanceSerializer,
 )
 import qrcode
 import io
@@ -37,6 +38,18 @@ class WarehouseViewSet(viewsets.ModelViewSet):
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'code']
     ordering_fields = ['name', 'created_at']
+
+
+class BinLocationViewSet(viewsets.ModelViewSet):
+    """Bin location CRUD operations per warehouse"""
+
+    queryset = BinLocation.objects.select_related('warehouse')
+    serializer_class = BinLocationSerializer
+    permission_classes = [IsAuthenticated]
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['warehouse', 'is_active']
+    search_fields = ['code', 'description', 'warehouse__name', 'warehouse__code']
+    ordering_fields = ['warehouse__name', 'code', 'created_at']
 
 
 class ProductViewSet(viewsets.ModelViewSet):
@@ -87,9 +100,28 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def low_stock(self, request):
-        """Get all products with low stock"""
-        products = Product.objects.filter(is_active=True)
-        low_stock_products = [p for p in products if p.is_low_stock()]
+        """Get all products with low stock.
+
+        Optimized to avoid per-product stock queries by aggregating StockItem
+        quantities and applying low-stock logic in a single pass, similar to
+        the dashboard low-stock endpoint.
+        """
+        from django.db.models import Sum
+
+        # Aggregate total stock per product in a single query
+        stock_by_product = StockItem.objects.values('product').annotate(
+            total_quantity=Sum('quantity')
+        )
+        stock_dict = {item['product']: item['total_quantity'] for item in stock_by_product}
+
+        # Evaluate low-stock condition using aggregated quantities
+        products = Product.objects.filter(is_active=True).select_related('category')
+        low_stock_products = [
+            product
+            for product in products
+            if stock_dict.get(product.id, 0) <= product.reorder_level
+        ]
+
         serializer = ProductListSerializer(low_stock_products, many=True)
         return Response(serializer.data)
 

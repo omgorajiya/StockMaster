@@ -23,11 +23,35 @@ class Warehouse(models.Model):
     code = models.CharField(max_length=50, unique=True)
     address = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    # Optional quarantine/returns flag for routing customer returns into a
+    # dedicated location without changing existing document flows.
+    is_quarantine = models.BooleanField(
+        default=False,
+        help_text="If enabled, customer returns can be routed into this warehouse instead of the original shipping warehouse.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f"{self.name} ({self.code})"
+
+
+class BinLocation(models.Model):
+    """Physical bin/shelf location inside a warehouse (e.g. A1-01)."""
+
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='bin_locations')
+    code = models.CharField(max_length=50)
+    description = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ['warehouse', 'code']
+        ordering = ['warehouse__name', 'code']
+
+    def __str__(self):
+        return f"{self.warehouse.code} - {self.code}"
 
 
 class Product(models.Model):
@@ -37,7 +61,38 @@ class Product(models.Model):
     code = models.CharField(max_length=100, blank=True, null=True)
     barcode = models.CharField(max_length=200, blank=True, null=True, unique=True, db_index=True)
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True)
-    unit_of_measure = models.CharField(max_length=50, default='pcs')  # kg, pcs, liters, etc.
+    # Optional default bin to support simple put-away strategies. When a
+    # receipt is created without an explicit bin for a line item, this bin
+    # will be used automatically if it belongs to the same warehouse.
+    default_bin = models.ForeignKey(
+        'BinLocation',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='default_products',
+        help_text="Preferred put-away bin for this product.",
+    )
+    # Units of measure support
+    stock_unit = models.ForeignKey(
+        'UnitOfMeasure',  # Using string reference to avoid circular import
+        on_delete=models.PROTECT,
+        related_name='stock_products',
+        help_text="Canonical unit for stock accounting"
+    )
+    purchase_unit = models.ForeignKey(
+        'UnitOfMeasure',  # Using string reference to avoid circular import
+        on_delete=models.PROTECT,
+        related_name='purchase_products',
+        null=True,
+        blank=True,
+        help_text="Unit typically used when purchasing this product"
+    )
+    unit_conversion_factor = models.DecimalField(
+        max_digits=10,
+        decimal_places=6,
+        default=Decimal('1.000000'),
+        help_text="How many stock_units equal one purchase_unit (if applicable)"
+    )
     description = models.TextField(blank=True)
     reorder_level = models.DecimalField(
         max_digits=10,
@@ -79,7 +134,7 @@ class Product(models.Model):
 
 
 class StockItem(models.Model):
-    """Stock Item - Product stock per warehouse"""
+    """Stock Item - Product stock per warehouse (aggregated across bins)."""
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='stock_items')
     warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='stock_items')
     quantity = models.DecimalField(
@@ -108,6 +163,40 @@ class StockItem(models.Model):
     def available_quantity(self):
         """Get available quantity (total - reserved)"""
         return self.quantity - self.reserved_quantity
+
+
+class BinStockItem(models.Model):
+    """Bin-level stock for a product inside a warehouse.
+
+    This provides finer-grained visibility for put-away and picking strategies
+    while StockItem continues to represent the warehouse-level aggregate.
+    """
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='bin_stock_items')
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.CASCADE, related_name='bin_stock_items')
+    bin = models.ForeignKey(BinLocation, on_delete=models.CASCADE, related_name='bin_stock_items')
+    quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+    )
+    reserved_quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ['product', 'warehouse', 'bin']
+        indexes = [
+            models.Index(fields=['product', 'warehouse', 'bin']),
+        ]
+
+    def __str__(self):
+        return f"{self.product.name} @ {self.warehouse.code}/{self.bin.code}: {self.quantity}"
 
 
 class Supplier(models.Model):
@@ -187,3 +276,45 @@ class SupplierPerformance(models.Model):
             return Decimal('100.00')
         return (Decimal(self.on_time_deliveries) / Decimal(total)) * Decimal('100.00')
 
+
+class UnitOfMeasure(models.Model):
+    """Unit of measure for products (e.g., pieces, kilograms, liters)"""
+    name = models.CharField(max_length=50, unique=True)
+    code = models.CharField(max_length=10, unique=True)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        verbose_name = 'Unit of Measure'
+        verbose_name_plural = 'Units of Measure'
+        ordering = ['name']
+    
+    def __str__(self):
+        return f"{self.name} ({self.code})"
+
+
+class UnitConversion(models.Model):
+    """Conversion factors between different units of measure"""
+    from_unit = models.ForeignKey(UnitOfMeasure, on_delete=models.CASCADE, related_name='conversions_from')
+    to_unit = models.ForeignKey(UnitOfMeasure, on_delete=models.CASCADE, related_name='conversions_to')
+    conversion_factor = models.DecimalField(
+        max_digits=10, 
+        decimal_places=6,
+        help_text="How many 'to_unit' units equal one 'from_unit' unit"
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        unique_together = ['from_unit', 'to_unit']
+        ordering = ['from_unit__name']
+    
+    def __str__(self):
+        return f"{self.from_unit.name} → {self.to_unit.name} ({self.conversion_factor})"
+
+
+# Enhanced Product model with unit of measure support
+# We'll modify the Product model to support purchase_unit vs stock_unit

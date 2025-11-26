@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from .models import Category, Warehouse, Product, StockItem, Supplier, ProductSupplier, SupplierPerformance
+from .models import Category, Warehouse, Product, StockItem, BinLocation, BinStockItem, Supplier, ProductSupplier, SupplierPerformance
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -11,6 +11,15 @@ class CategorySerializer(serializers.ModelSerializer):
 class WarehouseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Warehouse
+        fields = '__all__'
+
+
+class BinLocationSerializer(serializers.ModelSerializer):
+    warehouse_name = serializers.CharField(source='warehouse.name', read_only=True)
+    warehouse_code = serializers.CharField(source='warehouse.code', read_only=True)
+
+    class Meta:
+        model = BinLocation
         fields = '__all__'
 
 
