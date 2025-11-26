@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Layout from '@/components/Layout';
 import { operationsService, DeliveryOrder, DeliveryItem } from '@/lib/operations';
-import { productService, Warehouse, Product } from '@/lib/products';
+import { productService, Warehouse, Product, BinLocation } from '@/lib/products';
 import { Save, X, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -13,6 +13,7 @@ export default function NewDeliveryPage() {
   const [loading, setLoading] = useState(false);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [bins, setBins] = useState<BinLocation[]>([]);
   const [items, setItems] = useState<DeliveryItem[]>([]);
   const [formData, setFormData] = useState({
     warehouse: '',
@@ -38,6 +39,19 @@ export default function NewDeliveryPage() {
     }
   };
 
+  const loadBinsForWarehouse = async (warehouseId: string) => {
+    if (!warehouseId) {
+      setBins([]);
+      return;
+    }
+    try {
+      const data = await productService.getBinLocations({ warehouse: parseInt(warehouseId) });
+      setBins(data);
+    } catch (error) {
+      console.error('Failed to load bin locations:', error);
+    }
+  };
+
   const loadProducts = async () => {
     try {
       const data = await productService.getProducts();
@@ -48,7 +62,14 @@ export default function NewDeliveryPage() {
   };
 
   const addItem = () => {
-    setItems([...items, { product: 0, quantity: 0 }]);
+    setItems([
+      ...items,
+      {
+        product: 0,
+        bin: null,
+        quantity: 0,
+      },
+    ]);
   };
 
   const removeItem = (index: number) => {
@@ -85,6 +106,7 @@ export default function NewDeliveryPage() {
         warehouse: parseInt(formData.warehouse),
         items: items.map(item => ({
           product: item.product,
+          bin: item.bin ?? undefined,
           quantity: item.quantity,
         })),
       };
@@ -128,7 +150,12 @@ export default function NewDeliveryPage() {
               <select
                 required
                 value={formData.warehouse}
-                onChange={(e) => setFormData({ ...formData, warehouse: e.target.value })}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setFormData({ ...formData, warehouse: value });
+                  setItems((prev) => prev.map((it) => ({ ...it, bin: null })));
+                  loadBinsForWarehouse(value);
+                }}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Select Warehouse</option>
@@ -257,6 +284,30 @@ export default function NewDeliveryPage() {
                           onChange={(e) => updateItem(index, 'quantity', parseFloat(e.target.value) || 0)}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                         />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Bin
+                        </label>
+                        <select
+                          value={item.bin ?? ''}
+                          onChange={(e) =>
+                            updateItem(
+                              index,
+                              'bin',
+                              e.target.value ? parseInt(e.target.value) : null,
+                            )
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                        >
+                          <option value="">No Bin</option>
+                          {bins.map((bin) => (
+                            <option key={bin.id} value={bin.id}>
+                              {bin.code} {bin.description ? `- ${bin.description}` : ''}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div className="flex items-end">

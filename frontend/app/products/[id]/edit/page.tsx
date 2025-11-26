@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Layout from '@/components/Layout';
-import { productService, Product, Category } from '@/lib/products';
+import { productService, Product, Category, BinLocation } from '@/lib/products';
 import { Save, X } from 'lucide-react';
 import Link from 'next/link';
 
@@ -14,6 +14,7 @@ export default function EditProductPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [bins, setBins] = useState<BinLocation[]>([]);
   const [formData, setFormData] = useState({
     name: '',
     sku: '',
@@ -24,6 +25,7 @@ export default function EditProductPage() {
     reorder_level: '0',
     reorder_quantity: '0',
     is_active: true,
+    default_bin: '',
   });
   const [error, setError] = useState('');
 
@@ -34,12 +36,14 @@ export default function EditProductPage() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [productData, categoriesData] = await Promise.all([
+      const [productData, categoriesData, binsData] = await Promise.all([
         productService.getProduct(productId),
         productService.getCategories(),
+        productService.getBinLocations(),
       ]);
       
       setCategories(categoriesData);
+      setBins(binsData);
       setFormData({
         name: productData.name,
         sku: productData.sku,
@@ -50,6 +54,7 @@ export default function EditProductPage() {
         reorder_level: productData.reorder_level.toString(),
         reorder_quantity: productData.reorder_quantity.toString(),
         is_active: productData.is_active,
+        default_bin: productData.default_bin ? productData.default_bin.toString() : '',
       });
     } catch (error) {
       setError('Failed to load product');
@@ -70,6 +75,7 @@ export default function EditProductPage() {
         category: formData.category ? parseInt(formData.category) : null,
         reorder_level: parseFloat(formData.reorder_level),
         reorder_quantity: parseFloat(formData.reorder_quantity),
+        default_bin: formData.default_bin ? parseInt(formData.default_bin) : null,
       };
       await productService.updateProduct(productId, productData);
       const { showToast } = await import('@/lib/toast');
@@ -217,6 +223,22 @@ export default function EditProductPage() {
                 onChange={(e) => setFormData({ ...formData, reorder_quantity: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">Default Bin (optional)</label>
+              <select
+                value={formData.default_bin}
+                onChange={(e) => setFormData({ ...formData, default_bin: e.target.value })}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+              >
+                <option value="">No default bin</option>
+                {bins.map((bin) => (
+                  <option key={bin.id} value={bin.id}>
+                    {bin.warehouse_code || bin.warehouse} - {bin.code}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="md:col-span-2">

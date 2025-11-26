@@ -12,6 +12,7 @@ export interface Warehouse {
   code: string;
   address?: string;
   is_active: boolean;
+  is_quarantine?: boolean;
 }
 
 export interface Product {
@@ -29,6 +30,7 @@ export interface Product {
   total_stock?: number;
   is_low_stock?: boolean;
   stock_items?: StockItem[];
+  default_bin?: number | null;
 }
 
 export interface StockItem {
@@ -44,6 +46,16 @@ export interface StockItem {
   available_quantity?: number;
 }
 
+export interface BinLocation {
+  id: number;
+  warehouse: number;
+  warehouse_name?: string;
+  warehouse_code?: string;
+  code: string;
+  description?: string;
+  is_active: boolean;
+}
+
 export const productService = {
   async getCategories(): Promise<Category[]> {
     const response = await api.get('/products/categories/');
@@ -52,6 +64,11 @@ export const productService = {
 
   async getWarehouses(): Promise<Warehouse[]> {
     const response = await api.get('/products/warehouses/');
+    return response.data.results || response.data;
+  },
+
+  async getBinLocations(params?: { warehouse?: number }): Promise<BinLocation[]> {
+    const response = await api.get('/products/bin-locations/', { params });
     return response.data.results || response.data;
   },
 

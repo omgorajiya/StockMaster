@@ -7,7 +7,9 @@ export interface StockLedgerEntry {
   product_sku?: string;
   warehouse: number;
   warehouse_name?: string;
-  transaction_type: 'receipt' | 'delivery' | 'transfer_out' | 'transfer_in' | 'adjustment';
+  bin?: number | null;
+  bin_code?: string;
+  transaction_type: 'receipt' | 'delivery' | 'transfer_out' | 'transfer_in' | 'adjustment' | 'return';
   document_number: string;
   quantity: number;
   balance_after: number;

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Layout from '@/components/Layout';
 import { operationsService, DeliveryOrder } from '@/lib/operations';
+import { productService, Warehouse } from '@/lib/products';
 import { Plus, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 
@@ -10,15 +11,31 @@ export default function DeliveriesPage() {
   const [deliveries, setDeliveries] = useState<DeliveryOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('');
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [warehouseFilter, setWarehouseFilter] = useState<string>('');
+
+  useEffect(() => {
+    loadWarehouses();
+  }, []);
 
   useEffect(() => {
     loadDeliveries();
-  }, [statusFilter]);
+  }, [statusFilter, warehouseFilter]);
+
+  const loadWarehouses = async () => {
+    try {
+      const data = await productService.getWarehouses();
+      setWarehouses(data);
+    } catch (error) {
+      console.error('Failed to load warehouses:', error);
+    }
+  };
 
   const loadDeliveries = async () => {
     try {
       const params: any = {};
       if (statusFilter) params.status = statusFilter;
+      if (warehouseFilter) params.warehouse = parseInt(warehouseFilter);
       const data = await operationsService.getDeliveries(params);
       setDeliveries(data.results || data);
     } catch (error) {
@@ -72,6 +89,18 @@ export default function DeliveriesPage() {
               <option value="ready">Ready</option>
               <option value="done">Done</option>
               <option value="canceled">Canceled</option>
+            </select>
+            <select
+              value={warehouseFilter}
+              onChange={(e) => setWarehouseFilter(e.target.value)}
+              className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 transition-all duration-200 hover:border-gray-400 cursor-pointer"
+            >
+              <option value="">All Warehouses</option>
+              {warehouses.map((wh) => (
+                <option key={wh.id} value={wh.id}>
+                  {wh.name} ({wh.code})
+                </option>
+              ))}
             </select>
           </div>
 

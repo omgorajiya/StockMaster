@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Layout from '@/components/Layout';
 import { operationsService, Receipt, ReceiptItem } from '@/lib/operations';
-import { productService, Product, Warehouse } from '@/lib/products';
+import { productService, Product, Warehouse, BinLocation } from '@/lib/products';
 import { Save, X, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -13,6 +13,7 @@ export default function NewReceiptPage() {
   const [loading, setLoading] = useState(false);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [bins, setBins] = useState<BinLocation[]>([]);
   const [items, setItems] = useState<ReceiptItem[]>([]);
   const [formData, setFormData] = useState({
     warehouse: '',
@@ -37,6 +38,19 @@ export default function NewReceiptPage() {
     }
   };
 
+  const loadBinsForWarehouse = async (warehouseId: string) => {
+    if (!warehouseId) {
+      setBins([]);
+      return;
+    }
+    try {
+      const data = await productService.getBinLocations({ warehouse: parseInt(warehouseId) });
+      setBins(data);
+    } catch (error) {
+      console.error('Failed to load bin locations:', error);
+    }
+  };
+
   const loadProducts = async () => {
     try {
       const data = await productService.getProducts();
@@ -47,12 +61,16 @@ export default function NewReceiptPage() {
   };
 
   const addItem = () => {
-    setItems([...items, {
-      product: 0,
-      quantity_ordered: 0,
-      quantity_received: 0,
-      unit_price: 0,
-    }]);
+    setItems([
+      ...items,
+      {
+        product: 0,
+        bin: null,
+        quantity_ordered: 0,
+        quantity_received: 0,
+        unit_price: 0,
+      },
+    ]);
   };
 
   const removeItem = (index: number) => {
@@ -89,6 +107,7 @@ export default function NewReceiptPage() {
         warehouse: parseInt(formData.warehouse),
         items: items.map(item => ({
           product: item.product,
+          bin: item.bin ?? undefined,
           quantity_ordered: item.quantity_ordered,
           quantity_received: item.quantity_received,
           unit_price: item.unit_price,
@@ -134,7 +153,12 @@ export default function NewReceiptPage() {
               <select
                 required
                 value={formData.warehouse}
-                onChange={(e) => setFormData({ ...formData, warehouse: e.target.value })}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setFormData({ ...formData, warehouse: value });
+                  setItems((prev) => prev.map((it) => ({ ...it, bin: null })));
+                  loadBinsForWarehouse(value);
+                }}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
               >
                 <option value="">Select Warehouse</option>
@@ -265,6 +289,30 @@ export default function NewReceiptPage() {
                           onChange={(e) => updateItem(index, 'quantity_received', parseFloat(e.target.value) || 0)}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
                         />
+                      </div>
+
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Bin
+                        </label>
+                        <select
+                          value={item.bin ?? ''}
+                          onChange={(e) =>
+                            updateItem(
+                              index,
+                              'bin',
+                              e.target.value ? parseInt(e.target.value) : null,
+                            )
+                          }
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent"
+                        >
+                          <option value="">No Bin</option>
+                          {bins.map((bin) => (
+                            <option key={bin.id} value={bin.id}>
+                              {bin.code} {bin.description ? `- ${bin.description}` : ''}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       <div className="flex items-end">
